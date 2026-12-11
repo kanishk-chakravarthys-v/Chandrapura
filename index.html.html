@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chandrapura - Day 1</title>
+<style>body{margin:0;background:#0b0d1a;touch-action:none;overflow:hidden}</style>
+<script src="https://cdn.jsdelivr.net/npm/phaser@3.80.1/dist/phaser.min.js"></script>
+</head>
+<body>
+<script>
+// ===== SETTINGS you can safely change =====
+const CELL = 800;       // size of one map zone: bigger number = bigger city
+const SPEED = 230;      // walking speed
+const RUN = 380;        // speed while holding Shift
+const DAY_SECONDS = 120; // length of one full day
+// ==========================================
+const W = CELL * 6, H = CELL * 4;
+// zone: [column, row, width, time, redLily, name, note]
+const ZONES = [
+  [0,0,1,'day',1,'Arcade','Boss: Roshni'],   [1,0,1,'day',1,'Market','shops, intel'],
+  [2,0,1,'day',1,'Rail Hub','city exit'],    [0,1,1,'day',1,'Home',"hero's flat"],
+  [1,1,2,'day',1,'Lunar Watch HQ','elite team base'],
+  [0,2,1,'evening',1,'Clinic','heal, gear'], [1,2,1,'evening',1,'Tech Row','Boss: Zoya'],
+  [2,2,1,'evening',1,'Plaza','main square'], [0,3,1,'night',1,'Freight','Boss: Vikram'],
+  [1,3,1,'night',0,'Metro','fast travel'],   [2,3,1,'night',0,'Docks','Boss: Bhairav'],
+  [4,0,1,'evening',0,'Ghats','boat rides'],  [5,0,1,'evening',0,'Temple','relic keeper'],
+  [4,1,1,'night',0,'Bazaar','charms shop'],  [5,1,1,'night',0,'Old Lanes','side quests'],
+  [4,2,1,'evening',1,'Shrines','mini-games'],[5,2,1,'evening',0,'Graveyard','vampire nest'],
+  [4,3,1,'night',0,'Pyre Ghat','night events'], [5,3,1,'night',0,'Crypt','clan boss lair']
+];
+const COLOUR = { day:0x6b3d0a, evening:0x3f3a8c, night:0x474747 };
+const RIVER = 0x0b5443;
+
+function zoneAt(x, y) {
+  const c = Math.floor(x / CELL), r = Math.floor(y / CELL);
+  return ZONES.find(z => z[1] === r && c >= z[0] && c < z[0] + z[2]);
+}
+
+class City extends Phaser.Scene {
+  create() {
+    const g = this.add.graphics();
+    this.walls = this.physics.add.staticGroup();
+    this.signs = [];
+    const label = (x, y, text, size) => this.add.text(x, y, text,
+      { fontSize: size + 'px', color:'#fff', stroke:'#000', strokeThickness:4 }).setOrigin(0.5).setDepth(1);
+
+    ZONES.forEach(([c, r, w, time, lily, name, note]) => {
+      const x = c * CELL, y = r * CELL, wide = w * CELL;
+      g.fillStyle(COLOUR[time]).fillRect(x, y, wide, CELL);
+      g.lineStyle(8, 0x15151f).strokeRect(x, y, wide, CELL);
+      // street across the zone
+      g.fillStyle(0xb9ad94, 0.5).fillRect(x, y + 360, wide, 80);
+      // dashed red border = red lily safe zone
+      if (lily) {
+        g.fillStyle(0xff4a4a);
+        for (let i = 24; i < wide - 40; i += 60) g.fillRect(x + i, y + 24, 36, 10).fillRect(x + i, y + CELL - 34, 36, 10);
+        for (let i = 24; i < CELL - 40; i += 60) g.fillRect(x + 24, y + i, 10, 36).fillRect(x + wide - 34, y + i, 10, 36);
+      }
+      // one simple block marks the location
+      const mx = x + wide / 2;
+      g.fillStyle(0x000000, 0.35).fillRoundedRect(mx - 150, y + 100, 300, 160, 16);
+      this.block(mx, y + 180, 300, 160);
+      label(mx, y + 155, name, 34);
+      label(mx, y + 205, note, 22);
+      this.sign(mx, y + 310, name, note);
+    });
+
+    // Chandra River = all of column D, with bridges in rows 2 and 4
+    const rx = CELL * 3;
+    g.fillStyle(RIVER).fillRect(rx, 0, CELL, H);
+    [1, 3].forEach(r => {
+      g.fillStyle(0x777777).fillRect(rx, r * CELL + 340, CELL, 120);
+      label(rx + CELL / 2, r * CELL + 320, 'Bridge', 22);
+    });
+    label(rx + CELL / 2, 300, 'Chandra River', 34);
+    // water walls: everywhere in column D except the two bridges
+    [[0, CELL + 340], [CELL + 460, CELL * 3 + 340], [CELL * 3 + 460, H]].forEach(
+      ([top, end]) => this.block(rx + CELL / 2, (top + end) / 2, CELL, end - top));
+
+    // player
+    const p = this.add.graphics();
+    p.fillStyle(0x1b1b2f).fillRect(6, 20, 20, 22);
+    p.fillStyle(0xf1c7a0).fillCircle(16, 12, 10);
+    p.fillStyle(0xc9d6ff).fillRect(6, 24, 20, 5);
+    p.generateTexture('hunter', 32, 44);
+    p.destroy();
+    this.player = this.physics.add.sprite(400, 1200, 'hunter').setDepth(2);
+    this.player.body.setSize(22, 18).setOffset(5, 26);
+    this.player.setCollideWorldBounds(true);
+    this.physics.world.setBounds(0, 0, W, H);
+    this.physics.add.collider(this.player, this.walls);
+    this.cameras.main.setBounds(0, 0, W, H).startFollow(this.player, true, 0.12, 0.12);
+
+    this.keys = this.input.keyboard.addKeys('W,A,S,D,UP,DOWN,LEFT,RIGHT,SHIFT,E');
+    this.shade = this.add.rectangle(480, 300, 960, 600, 0x050522).setScrollFactor(0).setDepth(5);
+    const style = { fontSize:'18px', color:'#fff', backgroundColor:'#000a', padding:{x:8,y:5} };
+    this.hud = this.add.text(12, 12, '', style).setScrollFactor(0).setDepth(10);
+    this.msg = this.add.text(480, 560, '', style).setOrigin(0.5).setScrollFactor(0).setDepth(10);
+    this.mini = this.add.graphics().setScrollFactor(0).setDepth(10);
+    this.time0 = 0;
+  }
+
+  block(x, y, w, h) {
+    const b = this.add.zone(x, y, w, h);
+    this.physics.add.existing(b, true);
+    this.walls.add(b);
+  }
+
+  sign(x, y, name, note) {
+    this.add.rectangle(x, y, 20, 30, 0xffe08a).setDepth(1);
+    this.signs.push({ x, y, name, note });
+  }
+
+  update(_, delta) {
+    const k = this.keys, p = this.player;
+    const dx = (k.D.isDown || k.RIGHT.isDown) - (k.A.isDown || k.LEFT.isDown);
+    const dy = (k.S.isDown || k.DOWN.isDown) - (k.W.isDown || k.UP.isDown);
+    const v = new Phaser.Math.Vector2(dx, dy).normalize().scale(k.SHIFT.isDown ? RUN : SPEED);
+    // touch: hold a finger where you want to walk (far away = run)
+    const ptr = this.input.activePointer;
+    const spot = ptr.positionToCamera(this.cameras.main);
+    if (ptr.isDown) {
+      const t = new Phaser.Math.Vector2(spot.x - p.x, spot.y - p.y);
+      const far = t.length();
+      if (far > 20) v.copy(t.normalize().scale(far > 250 ? RUN : SPEED));
+    }
+    p.setVelocity(v.x, v.y);
+
+    this.time0 += delta / 1000;
+    const hour = (8 + this.time0 / DAY_SECONDS * 24) % 24;
+    const phase = hour >= 6 && hour < 17 ? 'Day' : hour >= 17 && hour < 20 ? 'Evening' : 'Night';
+    this.shade.setAlpha({ Day:0, Evening:0.25, Night:0.55 }[phase]);
+
+    const z = zoneAt(p.x, p.y);
+    const safe = z && z[4];
+    const danger = !safe && (phase === 'Night' || (phase === 'Evening' && z && z[3] === 'night'));
+    this.hud.setText(`${String(Math.floor(hour)).padStart(2,'0')}:00  ${phase}\n` +
+      `${z ? z[5] : 'Bridge'}\n` + (safe ? 'SAFE: red lilies' : danger ? 'DANGER: vampires hunt' : 'Quiet'));
+
+    const near = this.signs.find(s => Phaser.Math.Distance.Between(p.x, p.y, s.x, s.y) < 70);
+    this.msg.setText(!near ? 'Hold the screen to walk (or use WASD)'
+      : k.E.isDown || (ptr.isDown && Phaser.Math.Distance.Between(spot.x, spot.y, near.x, near.y) < 60) ? `${near.name}: ${near.note}` : `Tap the sign (or press E): ${near.name}`);
+
+    // minimap, same layout as the big map
+    const m = this.mini.clear(), n = 30, left = 768;
+    ZONES.forEach(([c, r, w, time, lily]) => {
+      m.fillStyle(COLOUR[time]).fillRect(left + c * n, 10 + r * n, w * n - 2, n - 2);
+      if (lily) m.lineStyle(1, 0xff4a4a).strokeRect(left + c * n + 2, 12 + r * n, w * n - 6, n - 6);
+    });
+    m.fillStyle(RIVER).fillRect(left + 3 * n, 10, n - 2, 4 * n);
+    m.fillStyle(0xffffff).fillCircle(left + p.x / W * 6 * n, 10 + p.y / H * 4 * n, 3);
+  }
+}
+
+new Phaser.Game({
+  type: Phaser.AUTO, width: 960, height: 600, pixelArt: true,
+  scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
+  physics: { default: 'arcade' }, scene: City
+});
+</script>
+</body>
+</html>
